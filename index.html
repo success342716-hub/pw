@@ -1,0 +1,491 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>가든 가디언즈: 스테이지 마스터</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Jua&display=swap');
+        body { font-family: 'Jua', sans-serif; background-color: #2d3436; color: white; overflow: hidden; }
+        canvas { display: block; margin: 0 auto; border: 4px solid #00b894; border-radius: 8px; cursor: crosshair; transition: background-color 1s; }
+        .ui-panel { background: rgba(0, 0, 0, 0.8); padding: 15px; border-radius: 10px; border: 2px solid #00b894; }
+        .screen-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.8); display: none; flex-direction: column; align-items: center; justify-content: center; z-index: 100; }
+    </style>
+</head>
+<body class="flex flex-col items-center justify-center min-h-screen p-4">
+
+    <!-- 최종 승리 화면 -->
+    <div id="victoryScreen" class="screen-overlay">
+        <h1 class="text-7xl text-yellow-400 mb-4 animate-bounce">🏆 ALL CLEAR! 🏆</h1>
+        <p class="text-2xl mb-8">모든 스테이지를 정복한 전설적인 가디언!</p>
+        <button onclick="location.reload()" class="bg-green-500 hover:bg-green-400 px-8 py-3 rounded-full text-xl transition-transform active:scale-95 shadow-lg">처음부터 다시하기</button>
+    </div>
+
+    <!-- 게임 오버 화면 -->
+    <div id="gameOverScreen" class="screen-overlay">
+        <h1 class="text-7xl text-red-500 mb-4">GAME OVER</h1>
+        <p id="finalScore" class="text-2xl mb-8"></p>
+        <button onclick="location.reload()" class="bg-red-500 hover:bg-red-400 px-8 py-3 rounded-full text-xl transition-transform active:scale-95 shadow-lg">재시도</button>
+    </div>
+
+    <div class="mb-4 flex gap-6 text-2xl bg-black/40 px-6 py-2 rounded-full backdrop-blur-sm shadow-lg border border-white/20">
+        <div class="text-yellow-400 font-bold">Stage <span id="stageDisplay">1</span></div>
+        <div>💰 <span id="goldDisplay">400</span></div>
+        <div>❤️ <span id="healthDisplay">10</span></div>
+        <div>🌊 Wave: <span id="waveDisplay">1</span> / 20</div>
+    </div>
+
+    <canvas id="gameCanvas" width="800" height="500"></canvas>
+
+    <div class="mt-6 flex flex-wrap justify-center gap-4 ui-panel shadow-2xl">
+        <button onclick="selectTower('basic')" id="btn-basic" class="bg-green-600 hover:bg-green-500 p-3 rounded-lg flex flex-col items-center transition-all border-2 border-transparent">
+            <span>🟢 완두콩</span>
+            <span class="text-xs">50G | HP 35</span>
+        </button>
+        <button onclick="selectTower('heavy')" id="btn-heavy" class="bg-yellow-600 hover:bg-yellow-500 p-3 rounded-lg flex flex-col items-center transition-all border-2 border-transparent">
+            <span>🟡 옥수수</span>
+            <span class="text-xs">100G | HP 80</span>
+        </button>
+        <button onclick="selectTower('ice')" id="btn-ice" class="bg-blue-400 hover:bg-blue-300 p-3 rounded-lg flex flex-col items-center transition-all border-2 border-transparent">
+            <span>❄️ 얼음</span>
+            <span class="text-xs">80G | HP 50</span>
+        </button>
+        <button onclick="selectTower('sun')" id="btn-sun" class="bg-orange-400 hover:bg-orange-300 p-3 rounded-lg flex flex-col items-center transition-all border-2 border-transparent">
+            <span>🌻 해바라기</span>
+            <span class="text-xs">120G | 골드+</span>
+        </button>
+        <div class="flex gap-2">
+            <button onclick="useSkill()" class="bg-indigo-600 hover:bg-indigo-500 p-3 rounded-lg flex flex-col items-center transition-transform active:scale-95">
+                <span>⚡ 번개 폭풍</span>
+                <span class="text-xs">공격</span>
+            </button>
+            <button onclick="healTowers()" class="bg-emerald-600 hover:bg-emerald-500 p-3 rounded-lg flex flex-col items-center transition-transform active:scale-95">
+                <span>🌱 정원 치유</span>
+                <span class="text-xs">100G</span>
+            </button>
+        </div>
+        <div class="flex flex-col">
+            <input type="text" id="cheatInput" placeholder="치트키..." class="p-2 text-black rounded-t-lg outline-none text-sm w-32">
+            <button onclick="applyCheat()" class="bg-gray-700 hover:bg-gray-600 p-2 rounded-b-lg text-sm transition-colors">적용</button>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const goldDisplay = document.getElementById('goldDisplay');
+        const healthDisplay = document.getElementById('healthDisplay');
+        const waveDisplay = document.getElementById('waveDisplay');
+        const stageDisplay = document.getElementById('stageDisplay');
+        const victoryScreen = document.getElementById('victoryScreen');
+        const gameOverScreen = document.getElementById('gameOverScreen');
+
+        // Stage Configuration
+        const stages = [
+            { 
+                bgColor: "#55efc4", 
+                path: [{x: 0, y: 100}, {x: 650, y: 100}, {x: 650, y: 400}, {x: 150, y: 400}, {x: 150, y: 250}, {x: 800, y: 250}]
+            },
+            { 
+                bgColor: "#fab1a0", 
+                path: [{x: 0, y: 50}, {x: 100, y: 50}, {x: 100, y: 450}, {x: 300, y: 450}, {x: 300, y: 50}, {x: 500, y: 50}, {x: 500, y: 450}, {x: 700, y: 450}, {x: 700, y: 250}, {x: 800, y: 250}]
+            },
+            { 
+                bgColor: "#81ecec", 
+                path: [{x: 400, y: 0}, {x: 400, y: 150}, {x: 100, y: 150}, {x: 100, y: 350}, {x: 700, y: 350}, {x: 700, y: 150}, {x: 500, y: 150}, {x: 500, y: 500}]
+            }
+        ];
+
+        // Game State
+        let currentStage = 0;
+        let gold = 400;
+        let health = 10;
+        let wave = 0;
+        let isGameOver = false;
+        let isVictory = false;
+        let towers = [];
+        let enemies = [];
+        let projectiles = [];
+        let enemyProjectiles = [];
+        let selectedTowerType = null;
+        let skillReady = true;
+
+        function getCurrentPath() { return stages[currentStage].path; }
+
+        class Enemy {
+            constructor(wave, isBoss = false) {
+                const path = getCurrentPath();
+                this.x = path[0].x;
+                this.y = path[0].y;
+                this.isBoss = isBoss;
+                
+                // 스테이지가 높아질수록 적이 더 강해짐
+                const stageMult = 1 + (currentStage * 0.5);
+                const bossMult = isBoss ? 5 : 1;
+                this.baseSpeed = ((isBoss ? 0.4 : 0.8) + (wave * 0.05)) * (1 + currentStage * 0.1);
+                this.speed = this.baseSpeed;
+                this.hp = (15 + (wave * 15)) * bossMult * stageMult;
+                this.maxHp = this.hp;
+                this.size = isBoss ? 30 : 15;
+                
+                this.pathIndex = 0;
+                this.reward = (isBoss ? 200 : 25);
+                this.attackRange = isBoss ? 150 : 100;
+                this.attackCooldown = isBoss ? 60 : 100;
+                this.attackTimer = 0;
+                this.slowTimer = 0;
+                this.isSunMarked = false;
+            }
+            update() {
+                if (this.slowTimer > 0) {
+                    this.slowTimer--;
+                    this.speed = this.baseSpeed * 0.5;
+                } else {
+                    this.speed = this.baseSpeed;
+                }
+
+                const path = getCurrentPath();
+                const targetPath = path[this.pathIndex + 1];
+                if (targetPath) {
+                    const dx = targetPath.x - this.x;
+                    const dy = targetPath.y - this.y;
+                    const dist = Math.sqrt(dx*dx + dy*dy);
+
+                    if (dist < this.speed) {
+                        this.pathIndex++;
+                        if (this.pathIndex >= path.length - 1) {
+                            health -= (this.isBoss ? 5 : 1);
+                            this.hp = 0;
+                        }
+                    } else {
+                        this.x += (dx/dist) * this.speed;
+                        this.y += (dy/dist) * this.speed;
+                    }
+                }
+
+                if (this.attackTimer > 0) this.attackTimer--;
+                
+                if (this.attackTimer === 0) {
+                    const targetTower = towers.find(t => {
+                        const dxt = t.x - this.x;
+                        const dyt = t.y - this.y;
+                        return Math.sqrt(dxt*dxt + dyt*dyt) < this.attackRange;
+                    });
+
+                    if (targetTower) {
+                        const dmg = this.isBoss ? 15 : 5;
+                        enemyProjectiles.push(new Projectile(this.x, this.y, targetTower, dmg, "#4834d4", 5));
+                        this.attackTimer = this.attackCooldown;
+                    }
+                }
+            }
+            draw() {
+                ctx.fillStyle = this.isBoss ? "#6c5ce7" : (this.slowTimer > 0 ? "#74b9ff" : "#eb4d4b");
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+                ctx.fill();
+                
+                if (this.isSunMarked) {
+                    ctx.strokeStyle = "#f39c12";
+                    ctx.lineWidth = 3;
+                    ctx.stroke();
+                }
+
+                const barW = this.size * 2;
+                ctx.fillStyle = "black";
+                ctx.fillRect(this.x - this.size, this.y - this.size - 10, barW, 4);
+                ctx.fillStyle = this.isBoss ? "#a29bfe" : (this.slowTimer > 0 ? "#0984e3" : "#6ab04c");
+                ctx.fillRect(this.x - this.size, this.y - this.size - 10, (this.hp/this.maxHp) * barW, 4);
+            }
+        }
+
+        class Tower {
+            constructor(x, y, type) {
+                this.x = x;
+                this.y = y;
+                this.type = type;
+                const config = {
+                    basic: { range: 150, damage: 8, cooldown: 30, hp: 35, color: "#2ecc71" },
+                    heavy: { range: 125, damage: 25, cooldown: 75, hp: 80, color: "#f1c40f" },
+                    ice:   { range: 140, damage: 5, cooldown: 45, hp: 50, color: "#74b9ff" },
+                    sun:   { range: 260, damage: 4, cooldown: 55, hp: 45, color: "#f39c12" }
+                };
+                const c = config[type];
+                this.range = c.range;
+                this.damage = c.damage;
+                this.cooldown = c.cooldown;
+                this.hp = c.hp;
+                this.maxHp = this.hp;
+                this.timer = 0;
+                this.color = c.color;
+                this.healEffectTimer = 0;
+            }
+            update() {
+                if (this.timer > 0) this.timer--;
+                if (this.healEffectTimer > 0) this.healEffectTimer--;
+                
+                let closest = null;
+                let minDist = this.range;
+
+                enemies.forEach(e => {
+                    const dx = e.x - this.x;
+                    const dy = e.y - this.y;
+                    const dist = Math.sqrt(dx*dx + dy*dy);
+                    if (dist < minDist) {
+                        minDist = dist;
+                        closest = e;
+                    }
+                });
+
+                if (closest && this.timer === 0) {
+                    projectiles.push(new Projectile(this.x, this.y, closest, this.damage, this.color, 8, this.type === 'ice', this.type === 'sun'));
+                    this.timer = this.cooldown;
+                }
+            }
+            draw() {
+                if (this.healEffectTimer > 0) {
+                    ctx.strokeStyle = `rgba(46, 204, 113, ${this.healEffectTimer / 30})`;
+                    ctx.lineWidth = 4;
+                    ctx.beginPath();
+                    ctx.arc(this.x, this.y, 30 - (this.healEffectTimer/2), 0, Math.PI * 2);
+                    ctx.stroke();
+                }
+
+                ctx.fillStyle = this.color;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, 22, 0, Math.PI * 2);
+                ctx.fill();
+                
+                if (this.type === 'sun') {
+                    ctx.fillStyle = "white";
+                    ctx.beginPath();
+                    ctx.arc(this.x, this.y, 8, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+
+                ctx.fillStyle = "rgba(0,0,0,0.5)";
+                ctx.fillRect(this.x - 20, this.y + 28, 40, 5);
+                ctx.fillStyle = "#badc58";
+                ctx.fillRect(this.x - 20, this.y + 28, (this.hp/this.maxHp) * 40, 5);
+            }
+        }
+
+        class Projectile {
+            constructor(x, y, target, damage, color, speed, isIce = false, isSun = false) {
+                this.x = x;
+                this.y = y;
+                this.target = target;
+                this.damage = damage;
+                this.speed = speed;
+                this.color = color;
+                this.isIce = isIce;
+                this.isSun = isSun;
+            }
+            update() {
+                const dx = this.target.x - this.x;
+                const dy = this.target.y - this.y;
+                const dist = Math.sqrt(dx*dx + dy*dy);
+
+                if (dist < this.speed) {
+                    this.target.hp -= this.damage;
+                    if (this.target instanceof Enemy) {
+                        if (this.isIce) this.target.slowTimer = 100;
+                        if (this.isSun) this.target.isSunMarked = true;
+                    }
+                    return true; 
+                }
+                this.x += (dx/dist) * this.speed;
+                this.y += (dy/dist) * this.speed;
+                return false;
+            }
+            draw() {
+                ctx.fillStyle = this.color;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, 6, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
+
+        function selectTower(type) {
+            selectedTowerType = type;
+            ['basic', 'heavy', 'ice', 'sun'].forEach(t => {
+                const btn = document.getElementById('btn-' + t);
+                btn.style.borderColor = type === t ? 'white' : 'transparent';
+                btn.style.transform = type === t ? 'scale(1.05)' : 'scale(1)';
+            });
+        }
+
+        function healTowers() {
+            if (isGameOver || isVictory) return;
+            const healCost = 100;
+            if (gold >= healCost) {
+                if (towers.length === 0) {
+                    showNotification("설치된 포탑이 없습니다!");
+                    return;
+                }
+                gold -= healCost;
+                towers.forEach(t => {
+                    t.hp = t.maxHp;
+                    t.healEffectTimer = 30;
+                });
+                updateUI();
+                showNotification("🌿 모든 포탑이 치유되었습니다!");
+                
+                const flash = document.createElement('div');
+                flash.className = "fixed inset-0 bg-green-400 opacity-20 pointer-events-none";
+                document.body.appendChild(flash);
+                setTimeout(() => flash.remove(), 200);
+            } else {
+                showNotification("골드가 부족합니다! (필요: 100G)");
+            }
+        }
+
+        canvas.addEventListener('mousedown', (e) => {
+            if (!selectedTowerType || isGameOver || isVictory) return;
+            const rect = canvas.getBoundingClientRect();
+            const x = e.clientX - rect.left;
+            const y = e.clientY - rect.top;
+            
+            const costs = { basic: 50, heavy: 100, ice: 80, sun: 120 };
+            const cost = costs[selectedTowerType];
+            
+            if (gold >= cost) {
+                towers.push(new Tower(x, y, selectedTowerType));
+                gold -= cost;
+                updateUI();
+            }
+        });
+
+        function useSkill() {
+            if (!skillReady || isGameOver || isVictory) return;
+            enemies.forEach(e => e.hp -= 120);
+            skillReady = false;
+            
+            const overlay = document.createElement('div');
+            overlay.className = "fixed inset-0 bg-blue-400 opacity-30 pointer-events-none";
+            document.body.appendChild(overlay);
+            setTimeout(() => overlay.remove(), 150);
+            
+            setTimeout(() => skillReady = true, 10000);
+        }
+
+        function applyCheat() {
+            const input = document.getElementById('cheatInput').value;
+            if (input === '돈벼락') { gold += 10000; showNotification("💰 무한 자금!"); }
+            else if (input === '무적가든') { health = 999; showNotification("🛡️ 정원 요새화!"); }
+            else if (input === '다음') { wave = 20; enemies = []; showNotification("⏩ 다음 단계로!"); }
+            document.getElementById('cheatInput').value = '';
+            updateUI();
+        }
+
+        function showNotification(msg) {
+            const div = document.createElement('div');
+            div.className = "fixed top-10 left-1/2 transform -translate-x-1/2 bg-yellow-400 text-black px-6 py-3 rounded-full shadow-2xl font-bold z-50 animate-bounce";
+            div.innerText = msg;
+            document.body.appendChild(div);
+            setTimeout(() => div.remove(), 2500);
+        }
+
+        function updateUI() {
+            goldDisplay.innerText = gold;
+            healthDisplay.innerText = health;
+            waveDisplay.innerText = wave;
+            stageDisplay.innerText = currentStage + 1;
+            canvas.style.backgroundColor = stages[currentStage].bgColor;
+            if (health <= 0 && !isGameOver) endGame(false);
+        }
+
+        function nextStage() {
+            if (currentStage < stages.length - 1) {
+                currentStage++;
+                wave = 0;
+                gold += 500; // 스테이지 보너스
+                enemies = [];
+                projectiles = [];
+                enemyProjectiles = [];
+                towers = []; // 스테이지마다 초기화할지 선택 가능, 여기서는 새로 시작하게 함
+                showNotification(`🎉 STAGE ${currentStage + 1} 시작!`);
+                updateUI();
+            } else {
+                endGame(true);
+            }
+        }
+
+        function spawnWave() {
+            if (enemies.length === 0 && !isGameOver && !isVictory) {
+                if (wave >= 20) {
+                    nextStage();
+                    return;
+                }
+                wave++;
+                updateUI();
+                
+                const isBossWave = (wave % 5 === 0);
+                const enemyCount = isBossWave ? 1 : 5 + (wave * 2);
+                
+                if (isBossWave) showNotification(`⚠️ WARNING: 보스 대장 등장! (Wave ${wave})`);
+
+                for (let i = 0; i < enemyCount; i++) {
+                    setTimeout(() => {
+                        if (!isGameOver && !isVictory && wave > 0) {
+                            enemies.push(new Enemy(wave, isBossWave));
+                        }
+                    }, i * (isBossWave ? 0 : 700));
+                }
+            }
+        }
+
+        function endGame(victory) {
+            if (victory) {
+                isVictory = true;
+                victoryScreen.style.display = 'flex';
+            } else {
+                isGameOver = true;
+                document.getElementById('finalScore').innerText = `Stage ${currentStage + 1} - Wave ${wave}`;
+                gameOverScreen.style.display = 'flex';
+            }
+        }
+
+        function gameLoop() {
+            if (isGameOver || isVictory) return;
+
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            const path = getCurrentPath();
+            ctx.strokeStyle = "#ffeaa7";
+            ctx.lineWidth = 44;
+            ctx.lineCap = "round";
+            ctx.lineJoin = "round";
+            ctx.beginPath();
+            ctx.moveTo(path[0].x, path[0].y);
+            path.forEach(p => ctx.lineTo(p.x, p.y));
+            ctx.stroke();
+
+            enemies = enemies.filter(e => e.hp > 0);
+            enemies.forEach(e => {
+                e.update();
+                e.draw();
+                if (e.hp <= 0 && e.pathIndex < path.length - 1) {
+                    gold += e.reward + (e.isSunMarked ? 20 : 0);
+                    updateUI();
+                }
+            });
+
+            towers = towers.filter(t => t.hp > 0);
+            towers.forEach(t => { t.update(); t.draw(); });
+
+            projectiles = projectiles.filter(p => !p.update() && p.target.hp > 0);
+            projectiles.forEach(p => p.draw());
+
+            enemyProjectiles = enemyProjectiles.filter(p => !p.update() && p.target.hp > 0);
+            enemyProjectiles.forEach(p => p.draw());
+
+            spawnWave();
+            requestAnimationFrame(gameLoop);
+        }
+
+        window.onload = () => { updateUI(); gameLoop(); };
+    </script>
+</body>
+</html>
